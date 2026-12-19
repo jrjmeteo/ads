@@ -79,6 +79,7 @@ a{color:var(--accent);text-decoration:none}a:hover{text-decoration:underline}
       <option value="1-3">1–3 года</option>
       <option value="3-99">старше 3 лет</option>
     </select>
+    <label style="display:flex;align-items:center;gap:6px;font-size:14px"><input type="checkbox" id="fNoRet" checked> Скрыть вернувшиеся</label>
     <input type="search" id="fq" placeholder="Поиск по сайту или владельцу">
     <button class="btn" id="csv">Скачать CSV</button>
   </div>
@@ -118,7 +119,8 @@ function filtered(list){
   const minT = tab === "added" ? +$("#fTraffic").value : 0;
   const age = tab === "added" ? $("#fAge").value : "";
   const [aMin, aMax] = age ? age.split("-").map(Number) : [0, 0];
-  return list.filter(r => (!net || r.network === net) && inPeriod(r.date) && (!minT || (r.traffic || 0) >= minT) &&
+  const noRet = tab === "added" && $("#fNoRet").checked;
+  return list.filter(r => (!net || r.network === net) && inPeriod(r.date) && (!noRet || !r.ret) && (!minT || (r.traffic || 0) >= minT) &&
     (!age || (r.created && years(r.created) >= aMin && years(r.created) < aMax)) &&
     (!q || r.domain.includes(q) || (r.name || "").toLowerCase().includes(q)));
 }
@@ -169,7 +171,7 @@ document.querySelectorAll(".tab").forEach(b => b.onclick = () => {
   document.querySelectorAll(".tab").forEach(x => x.classList.remove("on")); b.classList.add("on");
   tab = b.dataset.tab; page = 1; render();
 });
-["#fNet", "#fPeriod", "#fTraffic", "#fAge"].forEach(s => $(s).onchange = () => { page = 1; render(); });
+["#fNet", "#fPeriod", "#fTraffic", "#fAge", "#fNoRet"].forEach(s => $(s).onchange = () => { page = 1; render(); });
 $("#fq").oninput = () => { page = 1; render(); };
 $("#panel").addEventListener("click", e => {
   const th = e.target.closest("th[data-k]");

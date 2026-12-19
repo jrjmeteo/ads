@@ -22,6 +22,7 @@
 import argparse
 import datetime as dt
 import json
+import re
 import os
 import sqlite3
 import sys
@@ -93,6 +94,10 @@ def log(msg):
     print(f"[{dt.datetime.now():%H:%M:%S}] {msg}", flush=True)
 
 
+DOMAIN_RE = re.compile(r"^(?=.{4,253}$)([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]{1,62}$")
+IP_RE = re.compile(r"^\d{1,3}(\.\d{1,3}){3}$")
+
+
 def normalize_domain(d):
     if not d:
         return ""
@@ -103,6 +108,16 @@ def normalize_domain(d):
     d = d.split("/")[0].split("?")[0].strip(".")
     if d.startswith("www."):
         d = d[4:]
+    if not d.isascii():
+        try:
+            d = d.encode("idna").decode("ascii")
+        except Exception:  # noqa: BLE001
+            return ""
+    # Отсекаем мусор из sellers.json: тестовые записи, IP-адреса, строки без зоны, с пробелами
+    if (not DOMAIN_RE.match(d) or IP_RE.match(d)
+            or d.split(".")[0] in ("example", "test", "testdomain")
+            or d.endswith((".test", ".example", ".invalid", ".local", "_old", ".old"))):
+        return ""
     return d
 
 
@@ -194,9 +209,14 @@ def process_network(conn, net, today, cfg):
                      (today, name, "SUSPICIOUS", url, len(fresh), 0, 0, msg))
         return
 
+    # Сайт уже был в этой сети и вернулся — помечаем, чтобы не считать его новым
+    returned = {row[0] for row in conn.execute(
+        "SELECT DISTINCT domain FROM removed_sites WHERE network=?", (name,))}
     conn.executemany(
-        "INSERT INTO added_sites (date_added, network, domain, name, seller_id, seller_type) VALUES (?,?,?,?,?,?)",
-        [(today, name, r["domain"], r["name"], r["seller_id"], r["seller_type"]) for r in added])
+        "INSERT INTO added_sites (date_added, network, domain, name, seller_id, seller_type, is_return) "
+        "VALUES (?,?,?,?,?,?,?)",
+        [(today, name, r["domain"], r["name"], r["seller_id"], r["seller_type"],
+          1 if r["domain"] in returned else 0) for r in added])
     conn.executemany(
         "INSERT OR IGNORE INTO all_sites VALUES (?,?,?,?,?,?)",
         [(name, r["domain"], r["name"], r["seller_id"], r["seller_type"], today) for r in added])
@@ -221,10 +241,26 @@ def migrate(conn):
     """Добавляет колонки трафика в старую базу, если их ещё нет."""
     cols = {r[1] for r in conn.execute("PRAGMA table_info(added_sites)")}
     for col, typ in (("traffic", "REAL"), ("keywords", "INTEGER"), ("traffic_date", "TEXT"),
-                     ("domain_created", "TEXT"), ("whois_date", "TEXT")):
+                     ("domain_created", "TEXT"), ("whois_date", "TEXT"), ("is_return", "INTEGER")):
         if col not in cols:
             conn.execute(f"ALTER TABLE added_sites ADD COLUMN {col} {typ}")
+            if col == "is_return":
+                # Разметка старых записей: сайт ранее удалялся из той же сети
+                conn.execute(
+                    "UPDATE added_sites SET is_return = CASE WHEN EXISTS (SELECT 1 FROM removed_sites r "
+                    "WHERE r.network = added_sites.network AND r.domain = added_sites.domain "
+                    "AND r.date_removed <= added_sites.date_added) THEN 1 ELSE 0 END")
     conn.commit()
+
+
+def drop_invalid(conn):
+    """Убирает из базы старые мусорные записи (тестовые, без зоны), чтобы они не попали в «удалённые»."""
+    bad = [(n, d) for n, d in conn.execute("SELECT network, domain FROM all_sites")
+           if normalize_domain(d) != d]
+    if bad:
+        with conn:
+            conn.executemany("DELETE FROM all_sites WHERE network=? AND domain=?", bad)
+        log(f"Очистка: убрано {len(bad)} мусорных записей из базы")
 
 
 def enrich_traffic(conn, cfg, today):
@@ -240,6 +276,8 @@ def enrich_traffic(conn, cfg, today):
     max_domains = int(tcfg.get("max_domains_per_run", 3000))
     domains = [r[0] for r in conn.execute(
         "SELECT DISTINCT domain FROM added_sites WHERE traffic_date IS NULL "
+        "AND COALESCE(is_return, 0) = 0 "
+        "AND domain NOT IN (SELECT domain FROM added_sites WHERE traffic_date IS NOT NULL) "
         "ORDER BY date_added DESC LIMIT ?", (max_domains,))]
     if not domains:
         log("Трафик: новых сайтов без данных нет")
@@ -451,6 +489,8 @@ def export_dashboard(conn):
             d = {"date": r[0], "network": r[1], "domain": r[2], "name": r[3] or "", "seller_id": r[4] or ""}
             if len(r) > 5:
                 d["traffic"], d["keywords"], d["created"] = r[5], r[6], r[7]
+                if len(r) > 8 and r[8]:
+                    d["ret"] = 1
             out.append(d)
         return out
     last = conn.execute("SELECT MAX(run_date) FROM run_log").fetchone()[0]
@@ -458,7 +498,7 @@ def export_dashboard(conn):
         "last_run": last,
         "total_sites": conn.execute("SELECT COUNT(*) FROM all_sites").fetchone()[0],
         "added": rows("SELECT date_added, network, domain, name, seller_id, "
-                      "CAST(traffic AS INTEGER), keywords, domain_created FROM added_sites"),
+                      "CAST(traffic AS INTEGER), keywords, domain_created, is_return FROM added_sites"),
         "removed": rows("SELECT date_removed, network, domain, name, seller_id FROM removed_sites"),
         "status": [dict(zip(["network", "status", "total", "added", "removed", "url", "message"], r))
                    for r in conn.execute("SELECT network, status, total, added, removed, url, message "
@@ -495,6 +535,7 @@ def main():
     conn = sqlite3.connect(DB_PATH)
     conn.executescript(SCHEMA)
     migrate(conn)
+    drop_invalid(conn)
     log(f"Запуск за {today}")
     for n in networks:
         with conn:  # транзакция на каждую сеть

@@ -98,6 +98,83 @@
         "https://newormedia.com/sellers.json",
         "https://www.newormedia.com/sellers.json"
       ]
+    },
+    {
+      "name": "Playwire",
+      "enabled": true,
+      "urls": [
+        "https://config.playwire.com/sellers.json",
+        "https://www.playwire.com/sellers.json"
+      ]
+    },
+    {
+      "name": "Venatus",
+      "enabled": true,
+      "urls": [
+        "https://hb.vntsm.com/sellers.json",
+        "https://www.venatus.com/sellers.json"
+      ]
+    },
+    {
+      "name": "Snigel",
+      "enabled": true,
+      "urls": [
+        "https://snigel.com/sellers.json",
+        "https://www.snigel.com/sellers.json"
+      ]
+    },
+    {
+      "name": "Setupad",
+      "enabled": true,
+      "urls": [
+        "https://setupad.com/sellers.json"
+      ]
+    },
+    {
+      "name": "PubGuru (MonetizeMore)",
+      "enabled": true,
+      "urls": [
+        "https://www.pubguru.com/sellers.json",
+        "https://www.monetizemore.com/sellers.json"
+      ]
+    },
+    {
+      "name": "AdPushup",
+      "enabled": true,
+      "urls": [
+        "https://www.adpushup.com/sellers.json"
+      ]
+    },
+    {
+      "name": "Aditude",
+      "enabled": true,
+      "urls": [
+        "https://cdn-prod.aditude.com/sellers.json",
+        "https://www.aditude.com/sellers.json"
+      ]
+    },
+    {
+      "name": "Adapex",
+      "enabled": true,
+      "urls": [
+        "https://sellers.adapex.io/sellers.json",
+        "https://adapex.io/sellers.json"
+      ]
+    },
+    {
+      "name": "Clickio",
+      "enabled": true,
+      "urls": [
+        "https://clickio.com/sellers.json"
+      ]
+    },
+    {
+      "name": "Infolinks",
+      "enabled": true,
+      "urls": [
+        "https://resources.infolinks.com/static/sellers-json/sellers.json",
+        "https://www.infolinks.com/sellers.json"
+      ]
     }
   ]
 }
